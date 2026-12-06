@@ -1,0 +1,14 @@
+@'
+venv/
+.venv/
+__pycache__/
+*.pyc
+db.sqlite3
+media/
+staticfiles/
+.env
+*.env
+testhelpers.ps1
+*.log
+.vscode/
+'@ | Set-Content -Encoding UTF8 .gitignore
