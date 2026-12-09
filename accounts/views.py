@@ -33,6 +33,9 @@ class NameRequired(Exception):
 
 class RequestOTPView(APIView):
     permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_scope = 'otp_request'
+    permission_classes = [AllowAny]
     throttle_scope = 'otp_request'
 
     def post(self, request):
@@ -59,6 +62,9 @@ class RequestOTPView(APIView):
 
 
 class VerifyOTPView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_scope = 'otp_request'
     permission_classes = [AllowAny]
     throttle_scope = 'otp_verify'
 
