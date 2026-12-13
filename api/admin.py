@@ -1,17 +1,30 @@
 from django.contrib import admin, messages
 from django.utils import timezone
 from django.utils.html import format_html
-from .models import (Product, Cart, CartItem, ShippingRate, Order, OrderItem, Article)
+from .models import (Product, Cart, CartItem, ShippingRate, Order, OrderItem, Article, Tag, Size)
+
+@admin.register(Tag)
+class TagAdmin(admin.ModelAdmin):
+    list_display = ('name', 'slug')
+    search_fields = ('name',)
+    prepopulated_fields = {'slug': ('name',)}
+
+
+@admin.register(Size)
+class SizeAdmin(admin.ModelAdmin):
+    list_display = ('name', 'position')
+    list_editable = ('position',)
 
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
     list_display = ('name', 'price', 'is_active', 'image_preview', 'updated_at')
-    list_filter = ('is_active',)
+    list_filter = ('is_active', 'tags', 'sizes')
     list_editable = ('price', 'is_active')
     search_fields = ('name', 'slug')
     prepopulated_fields = {'slug': ('name',)}
     readonly_fields = ('image_preview', 'created_at', 'updated_at')
+    filter_horizontal = ('tags', 'sizes')
 
     @admin.display(description='Image')
     def image_preview(self, obj):
@@ -46,7 +59,7 @@ class CartAdmin(admin.ModelAdmin):
         return f'{obj.total_price:,}'
     
     def get_queryset(self, request):
-        return super().get_queryset(request).prefetch_related('items__product')
+        return super().get_queryset(request).prefetch_related('items__product', 'items__size')
 
 
 @admin.register(ShippingRate)
@@ -61,7 +74,7 @@ class OrderItemInline(admin.TabularInline):
     model = OrderItem
     extra = 0
     can_delete = False
-    fields = ('product', 'product_name', 'quantity', 'unit_price', 'item_total')
+    fields = ('product', 'product_name', 'size_name', 'quantity', 'unit_price', 'item_total')
     readonly_fields = fields
 
     @admin.display(description='Total (Toman)')

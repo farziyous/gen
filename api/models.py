@@ -13,6 +13,28 @@ postal_code_validator = RegexValidator(
 )
 
 
+class Tag(models.Model):
+    name = models.CharField(max_length=50, unique=True)
+    slug = models.SlugField(max_length=60, unique=True, allow_unicode=True)
+
+    class Meta:
+        ordering = ('name',)
+
+    def __str__(self):
+        return self.name
+
+
+class Size(models.Model):
+    name = models.CharField(max_length=30, unique=True)
+    position = models.PositiveSmallIntegerField(default=0, help_text='Lower numbers come first')
+
+    class Meta:
+        ordering = ('position', 'name')
+
+    def __str__(self):
+        return self.name
+
+
 class Product(models.Model):
     name = models.CharField(max_length=200)
     slug = models.SlugField(max_length=220, unique=True, allow_unicode=True)
@@ -22,6 +44,8 @@ class Product(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     is_active = models.BooleanField(default=True)
+    tags = models.ManyToManyField(Tag, blank=True, related_name='products')
+    sizes = models.ManyToManyField(Size, blank=True, related_name='products')
 
     class Meta:
         ordering = ('-updated_at',)
@@ -51,7 +75,8 @@ class CartItem(models.Model):
     cart = models.ForeignKey(Cart, on_delete=models.CASCADE, related_name='items')
     product = models.ForeignKey(Product, on_delete=models.CASCADE)
     quantity = models.PositiveIntegerField(default=1, validators=[MinValueValidator(1)])
-    
+    size = models.ForeignKey(Size, null=True, blank=True, on_delete=models.CASCADE, related_name='+')
+        
     @property
     def total_price(self):
         return self.quantity * self.product.price
@@ -59,10 +84,12 @@ class CartItem(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=['cart', 'product'], name='unique_product_per_cart'
-            )
+                fields=['cart', 'product', 'size'], name='unique_product_size_per_cart'),
+            models.UniqueConstraint(
+                fields=['cart', 'product'], condition=models.Q(size__isnull=True),
+                name='unique_product_per_cart_without_size'),
         ]
-
+        
     def __str__(self):
         return f'{self.quantity} x {self.product}'
 
@@ -122,6 +149,7 @@ class OrderItem(models.Model):
     product_name = models.CharField(max_length=200)
     quantity = models.PositiveIntegerField(validators=[MinValueValidator(1)])
     unit_price = models.PositiveBigIntegerField()
+    size_name = models.CharField(max_length=30, blank=True, default='')
 
     def __str__(self):
         return f'{self.quantity} x {self.product_name}'

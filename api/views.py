@@ -2,30 +2,59 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.conf import settings
 from django.http import HttpResponseRedirect
+from django.db.models import Max, Min
 from rest_framework import filters, generics
 from rest_framework import status as http_status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from .models import Product, Article, Cart, CartItem, Order, OrderItem
+from .models import Product, Article, Cart, CartItem, Order, OrderItem, Tag, Size
 from .serializers import (ProductSerializer, ArticleListSerializer, ArticleDetailSerializer,
-    CartSerializer, AddToCartSerializer, UpdateQuantitySerializer,CartMergeSerializer, CheckoutSerializer, OrderSerializer,)
-from .services import calculate_shipping_cost, mark_order_paid
+    CartSerializer, AddToCartSerializer, UpdateQuantitySerializer,CartMergeSerializer, CheckoutSerializer, OrderSerializer,
+    TagSerializer, SizeSerializer)
 from .payments import PaymentError, request_payment, verify_payment
 from .services import calculate_shipping_cost, mark_order_paid, normalize_text
 
 
 class ProductListView(generics.ListAPIView):
     serializer_class = ProductSerializer
-    queryset = Product.objects.filter(is_active=True)
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
-    search_fields = ['name', 'description']
+    search_fields = ['name', 'description', 'tags__name']
     ordering_fields = ['price', 'created_at', 'updated_at']
+
+    def get_queryset(self):
+        qs = Product.objects.filter(is_active=True).prefetch_related('tags', 'sizes')
+        p = self.request.query_params
+
+        tags = [t.strip() for t in p.get('tag', '').split(',') if t.strip()]
+        sizes = [int(s) for s in p.get('size', '').split(',') if s.strip().isdigit()]
+        if tags:
+            qs = qs.filter(tags__slug__in=tags)
+        if sizes:
+            qs = qs.filter(sizes__id__in=sizes)
+        if p.get('min_price', '').isdigit():
+            qs = qs.filter(price__gte=int(p['min_price']))
+        if p.get('max_price', '').isdigit():
+            qs = qs.filter(price__lte=int(p['max_price']))
+        return qs.distinct() if (tags or sizes) else qs
+
+
+class ProductFiltersView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        prices = Product.objects.filter(is_active=True).aggregate(min=Min('price'), max=Max('price'))
+        return Response({
+            'tags': TagSerializer(Tag.objects.filter(products__is_active=True).distinct(), many=True).data,
+            'sizes': SizeSerializer(Size.objects.filter(products__is_active=True).distinct(), many=True).data,
+            'price': prices,
+        })
 
 
 class ProductDetailView(generics.RetrieveAPIView):
     serializer_class = ProductSerializer
-    queryset = Product.objects.filter(is_active=True)
+    queryset = Product.objects.filter(is_active=True).prefetch_related('tags', 'sizes')
     lookup_field = 'slug'
 
 
@@ -40,7 +69,7 @@ class ProductsByIdsView(APIView):
                 {'detail': 'ids must be a comma-separated list of numbers.'},
                 status=400,
             )
-        products = Product.objects.filter(pk__in=ids, is_active=True)
+        products = Product.objects.filter(pk__in=ids, is_active=True).prefetch_related('tags', 'sizes')
         data = ProductSerializer(products, many=True, context={'request': request}).data
         return Response(data)
 
@@ -60,7 +89,8 @@ class ArticleDetailView(generics.RetrieveAPIView):
 
 def get_cart(user):
     cart, _ = Cart.objects.get_or_create(user=user)
-    return Cart.objects.prefetch_related('items__product').get(pk=cart.pk)
+    return Cart.objects.prefetch_related(
+    'items__product__tags', 'items__product__sizes', 'items__size').get(pk=cart.pk)
 
 
 def cart_response(request, status=200):
@@ -92,6 +122,7 @@ class CartAddView(APIView):
         item, created = CartItem.objects.get_or_create(
             cart=cart,
             product_id=serializer.validated_data['product_id'],
+            size_id=serializer.validated_data['size_id'],
             defaults={'quantity': serializer.validated_data['quantity']},
         )
         if not created:
@@ -127,23 +158,30 @@ class CartMergeView(APIView):
 
         wanted = {}
         for entry in serializer.validated_data['items']:
-            pid = entry['product_id']
-            wanted[pid] = wanted.get(pid, 0) + entry['quantity']
+            key = (entry['product_id'], entry.get('size_id'))
+            wanted[key] = wanted.get(key, 0) + entry['quantity']
 
+        products = {
+            p.id: p for p in Product.objects
+            .filter(pk__in={k[0] for k in wanted}, is_active=True)
+            .prefetch_related('sizes')
+        }
         cart, _ = Cart.objects.get_or_create(user=request.user)
-        active_ids = Product.objects.filter(
-            pk__in=wanted.keys(), is_active=True
-        ).values_list('pk', flat=True)
 
-        for pid in active_ids:
+        for (pid, size_id), qty in wanted.items():
+            product = products.get(pid)
+            if product is None:
+                continue
+            size_ids = {s.id for s in product.sizes.all()}
+            if (size_ids and size_id not in size_ids) or (not size_ids and size_id is not None):
+                continue
             item, created = CartItem.objects.get_or_create(
-                cart=cart, product_id=pid,
-                defaults={'quantity': min(wanted[pid], 100)},
+                cart=cart, product_id=pid, size_id=size_id,
+                defaults={'quantity': min(qty, 100)},
             )
             if not created:
                 CartItem.objects.filter(pk=item.pk).update(
-                    quantity=min(item.quantity + wanted[pid], 100)
-                )
+                    quantity=min(item.quantity + qty, 100))
         return cart_response(request)
     
 
@@ -156,19 +194,28 @@ class CheckoutView(APIView):
         serializer = CheckoutSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        cart = Cart.objects.filter(user=request.user).first()
-        items = list(cart.items.select_related('product')) if cart else []
+        cart = Cart.objects.filter(user=request.user).first()        
+        items = list(
+            cart.items.select_related('product', 'size').prefetch_related('product__sizes')
+        ) if cart else []
+        
         if not items:
             return Response({'detail': 'Your cart is empty.'}, status=400)
 
-        inactive = [i.product.name for i in items if not i.product.is_active]
+        def available(i):
+            if not i.product.is_active:
+                return False
+            size_ids = {s.id for s in i.product.sizes.all()}
+            return (i.size_id in size_ids) if size_ids else i.size_id is None
+
+        inactive = [i.product.name for i in items if not available(i)]
         if inactive:
             return Response(
                 {'detail': 'Some products are no longer available. Remove them from your cart.',
                  'products': inactive},
                 status=400,
             )
-
+            
         items_total = sum(i.quantity * i.product.price for i in items)
         data = serializer.validated_data
         order = Order.objects.create(
@@ -179,6 +226,7 @@ class CheckoutView(APIView):
         OrderItem.objects.bulk_create([
             OrderItem(
                 order=order, product=i.product, product_name=i.product.name,
+                size_name=i.size.name if i.size else '',
                 quantity=i.quantity, unit_price=i.product.price,
             ) for i in items
         ])

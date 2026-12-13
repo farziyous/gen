@@ -1,12 +1,28 @@
 from rest_framework import serializers
 from accounts.serializers import PhoneField
-from .models import Product, Article, Cart, CartItem, Order, OrderItem
+from .models import Product, Article, Cart, CartItem, Order, OrderItem, Tag, Size
 from .services import normalize_text
 
+
+class TagSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Tag
+        fields = ('id', 'name', 'slug')
+
+
+class SizeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Size
+        fields = ('id', 'name')
+
+
 class ProductSerializer(serializers.ModelSerializer):
+    tags = TagSerializer(many=True, read_only=True)
+    sizes = SizeSerializer(many=True, read_only=True)
+
     class Meta:
         model = Product
-        fields = ('id', 'name', 'slug', 'description', 'price', 'image', 'created_at', 'updated_at')
+        fields = ('id', 'name', 'slug', 'description', 'price', 'image', 'tags', 'sizes', 'created_at', 'updated_at')
 
 
 class ArticleListSerializer(serializers.ModelSerializer):
@@ -23,11 +39,12 @@ class ArticleDetailSerializer(serializers.ModelSerializer):
 
 class CartItemSerializer(serializers.ModelSerializer):
     product = ProductSerializer(read_only=True)
+    size = SizeSerializer(read_only=True)
     total_price = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = CartItem
-        fields = ('id', 'product', 'quantity', 'total_price')
+        fields = ('id', 'product', 'size', 'quantity', 'total_price')
         read_only_fields = fields
 
 
@@ -44,12 +61,24 @@ class CartSerializer(serializers.ModelSerializer):
 
 class AddToCartSerializer(serializers.Serializer):
     product_id = serializers.IntegerField()
+    size_id = serializers.IntegerField(required=False, allow_null=True)
     quantity = serializers.IntegerField(min_value=1, max_value=100, default=1)
 
     def validate_product_id(self, value):
         if not Product.objects.filter(pk=value, is_active=True).exists():
             raise serializers.ValidationError('Product not found.')
         return value
+
+    def validate(self, attrs):
+        product = Product.objects.prefetch_related('sizes').get(pk=attrs['product_id'])
+        size_ids = {s.id for s in product.sizes.all()}
+        size_id = attrs.get('size_id')
+        if size_ids and size_id is None:
+            raise serializers.ValidationError({'size_id': 'Choose a size.'})
+        if size_id is not None and size_id not in size_ids:
+            raise serializers.ValidationError({'size_id': 'This size is not available for this product.'})
+        attrs['size_id'] = size_id
+        return attrs
 
 
 class UpdateQuantitySerializer(serializers.Serializer):
@@ -58,6 +87,7 @@ class UpdateQuantitySerializer(serializers.Serializer):
 
 class CartMergeItemSerializer(serializers.Serializer):
     product_id = serializers.IntegerField()
+    size_id = serializers.IntegerField(required=False, allow_null=True)
     quantity = serializers.IntegerField(min_value=1, max_value=100)
 
 
@@ -86,7 +116,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = OrderItem
-        fields = ('id', 'product', 'product_name', 'quantity', 'unit_price', 'total_price')
+        fields = ('id', 'product', 'product_name', 'size_name', 'quantity', 'unit_price', 'total_price')
         read_only_fields = fields
 
 
