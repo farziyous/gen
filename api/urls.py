@@ -16,4 +16,5 @@ urlpatterns = [
     path('orders/<int:pk>/', views.OrderDetailView.as_view(), name='order-detail'),
     path('orders/<int:pk>/pay/', views.PayOrderView.as_view(), name='order-pay'),
     path('payment/callback/', views.PaymentCallbackView.as_view(), name='payment-callback'),
+    path('shipping/quote/', views.ShippingQuoteView.as_view(), name='shipping-quote'),
 ]

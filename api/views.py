@@ -12,6 +12,7 @@ from .serializers import (ProductSerializer, ArticleListSerializer, ArticleDetai
     CartSerializer, AddToCartSerializer, UpdateQuantitySerializer,CartMergeSerializer, CheckoutSerializer, OrderSerializer,)
 from .services import calculate_shipping_cost, mark_order_paid
 from .payments import PaymentError, request_payment, verify_payment
+from .services import calculate_shipping_cost, mark_order_paid, normalize_text
 
 
 class ProductListView(generics.ListAPIView):
@@ -253,3 +254,20 @@ class PaymentCallbackView(APIView):
             return self._finish(order, 'failed')
         mark_order_paid(order.pk, ref_id)
         return self._finish(order, 'success')
+    
+    
+class ShippingQuoteView(APIView):
+    """Preview only. The real cost is calculated again when the order is created."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        province = normalize_text(request.query_params.get('province', ''))
+        if not province:
+            return Response({'detail': 'province is required.'}, status=400)
+        items_total = get_cart(request.user).total_price
+        shipping = calculate_shipping_cost(items_total, province)
+        return Response({
+            'items_total': items_total,
+            'shipping_cost': shipping,
+            'total_price': items_total + shipping,
+        })
