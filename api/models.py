@@ -44,6 +44,7 @@ class Product(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     is_active = models.BooleanField(default=True)
+    is_on_main_page = models.BooleanField(default=False)
     tags = models.ManyToManyField(Tag, blank=True, related_name='products')
     sizes = models.ManyToManyField(Size, blank=True, related_name='products')
 

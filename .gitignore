@@ -9,6 +9,7 @@ staticfiles/
 .env
 *.env
 testhelpers.ps1
+dev.ps1
 *.log
 .vscode/
 '@ | Set-Content -Encoding UTF8 .gitignore
