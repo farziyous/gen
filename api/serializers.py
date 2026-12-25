@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from accounts.serializers import PhoneField
-from .models import Product, Article, Cart, CartItem, Order, OrderItem, Tag, Size
+from .models import Product, Article, Cart, CartItem, Order, OrderItem, Tag, Size, ContactMessage
 from .services import normalize_text
 
 
@@ -133,3 +133,11 @@ class OrderSerializer(serializers.ModelSerializer):
             'total_price', 'created_at',
         )
         read_only_fields = fields
+        
+
+class ContactSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=100)
+    phone = PhoneField()
+    role = serializers.ChoiceField(choices=ContactMessage.Role.choices)
+    message = serializers.CharField(min_length=5, max_length=1000)
+    website = serializers.CharField(required=False, allow_blank=True)   # hidden trap field for bots

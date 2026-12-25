@@ -1,7 +1,7 @@
 from django.contrib import admin, messages
 from django.utils import timezone
 from django.utils.html import format_html
-from .models import (Product, Cart, CartItem, ShippingRate, Order, OrderItem, Article, Tag, Size)
+from .models import (Product, Cart, CartItem, ShippingRate, Order, OrderItem, Article, Tag, Size, ContactMessage)
 
 @admin.register(Tag)
 class TagAdmin(admin.ModelAdmin):
@@ -18,13 +18,24 @@ class SizeAdmin(admin.ModelAdmin):
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
-    list_display = ('name', 'price', 'is_active', 'image_preview', 'updated_at')
-    list_filter = ('is_active', 'tags', 'sizes')
-    list_editable = ('price', 'is_active')
+    list_display = ('name', 'price', 'is_active', 'is_on_main_page', 'image_preview', 'updated_at')
+    list_filter = ('is_active', 'is_on_main_page', 'tags', 'sizes')
+    list_editable = ('price', 'is_active', 'is_on_main_page')
     search_fields = ('name', 'slug')
     prepopulated_fields = {'slug': ('name',)}
     readonly_fields = ('image_preview', 'created_at', 'updated_at')
     filter_horizontal = ('tags', 'sizes')
+    actions = ['add_to_main_page', 'remove_from_main_page']
+
+    @admin.action(description='Show selected products on the home page')
+    def add_to_main_page(self, request, queryset):
+        updated = queryset.update(is_on_main_page=True)
+        self.message_user(request, f'{updated} product(s) added to the home page.')
+
+    @admin.action(description='Remove selected products from the home page')
+    def remove_from_main_page(self, request, queryset):
+        updated = queryset.update(is_on_main_page=False)
+        self.message_user(request, f'{updated} product(s) removed from the home page.')
 
     @admin.display(description='Image')
     def image_preview(self, obj):
@@ -172,3 +183,25 @@ class ArticleAdmin(admin.ModelAdmin):
     def unpublish_selected(self, request, queryset):
         updated = queryset.update(status=Article.Status.DRAFT)
         self.message_user(request, f'{updated} article(s) moved to draft.')
+        
+
+@admin.register(ContactMessage)
+class ContactMessageAdmin(admin.ModelAdmin):
+    list_display = ('name', 'role', 'phone', 'short_message', 'is_read', 'sms_sent', 'created_at')
+    list_filter = ('is_read', 'role', 'sms_sent', 'created_at')
+    list_editable = ('is_read',)
+    search_fields = ('name', 'phone', 'message')
+    readonly_fields = ('name', 'phone', 'role', 'message', 'sms_sent', 'created_at')
+    actions = ['mark_read']
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.display(description='Message')
+    def short_message(self, obj):
+        return obj.message[:60] + ('…' if len(obj.message) > 60 else '')
+
+    @admin.action(description='Mark selected as read')
+    def mark_read(self, request, queryset):
+        updated = queryset.update(is_read=True)
+        self.message_user(request, f'{updated} message(s) marked as read.')

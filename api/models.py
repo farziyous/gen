@@ -185,3 +185,24 @@ class Article(models.Model):
         if self.status == self.Status.PUBLISHED and self.published_at is None:
             self.published_at = timezone.now()
         super().save(*args, **kwargs)
+
+
+class ContactMessage(models.Model):
+    class Role(models.TextChoices):
+        CUSTOMER = 'customer', 'مشتری'
+        DOCTOR = 'doctor', 'پزشک'
+        OTHER = 'other', 'سایر'
+
+    name = models.CharField(max_length=100)
+    phone = models.CharField(max_length=11, validators=[phone_validator])
+    role = models.CharField(max_length=10, choices=Role.choices, default=Role.CUSTOMER)
+    message = models.TextField(max_length=1000)
+    sms_sent = models.BooleanField(default=False)
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-created_at',)
+
+    def __str__(self):
+        return f'{self.name} ({self.get_role_display()}) {self.created_at:%Y-%m-%d %H:%M}'

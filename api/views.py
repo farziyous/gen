@@ -14,6 +14,16 @@ from .serializers import (ProductSerializer, ArticleListSerializer, ArticleDetai
     TagSerializer, SizeSerializer)
 from .payments import PaymentError, request_payment, verify_payment
 from .services import calculate_shipping_cost, mark_order_paid, normalize_text
+import logging
+from datetime import timedelta
+from django.utils import timezone
+from accounts.sms import send_sms
+from .models import ContactMessage
+from .serializers import ContactSerializer
+
+logger = logging.getLogger(__name__)
+
+MAX_CONTACT_SMS_PER_HOUR = 20
 
 
 class ProductListView(generics.ListAPIView):
@@ -36,6 +46,8 @@ class ProductListView(generics.ListAPIView):
             qs = qs.filter(price__gte=int(p['min_price']))
         if p.get('max_price', '').isdigit():
             qs = qs.filter(price__lte=int(p['max_price']))
+        if p.get('home') in ('1', 'true'):
+            qs = qs.filter(is_on_main_page=True)
         return qs.distinct() if (tags or sizes) else qs
 
 
@@ -232,6 +244,9 @@ class CheckoutView(APIView):
         ])
         cart.items.all().delete()
 
+        order_id = order.pk
+        transaction.on_commit(lambda: notify_new_order(order_id), robust=True)
+        
         order = Order.objects.prefetch_related('items').get(pk=order.pk)
         return Response(OrderSerializer(order).data, status=http_status.HTTP_201_CREATED)
 
@@ -319,3 +334,38 @@ class ShippingQuoteView(APIView):
             'shipping_cost': shipping,
             'total_price': items_total + shipping,
         })
+        
+        
+class ContactView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_scope = 'contact'
+
+    def post(self, request):
+        serializer = ContactSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+
+        if data.pop('website', ''):
+            return Response({'detail': 'ok'}, status=201)
+
+        msg = ContactMessage.objects.create(**data)
+
+        recent = ContactMessage.objects.filter(
+            sms_sent=True, created_at__gte=timezone.now() - timedelta(hours=1)).count()
+        recipients = settings.CONTACT_NOTIFY_PHONES
+        if recipients and recent < MAX_CONTACT_SMS_PER_HOUR:
+            body = ' '.join(msg.message.split())      # one line, no extra spaces
+            if len(body) > 100:
+                body = body[:100] + '…'
+            text = (f'پیام جدید از سایت\n{msg.name} ({msg.get_role_display()})\n'
+                    f'{msg.phone}\n{body}')
+            try:
+                for phone in recipients:
+                    send_sms(phone, text)
+                msg.sms_sent = True
+                msg.save(update_fields=['sms_sent'])
+            except Exception:
+                logger.exception('Contact SMS failed for message %s', msg.pk)
+
+        return Response({'detail': 'ok'}, status=201)

@@ -14,6 +14,7 @@ def env_bool(name, default=False):
 def env_list(name, default=''):
     return [v.strip() for v in os.environ.get(name, default).split(',') if v.strip()]
 
+CONTACT_NOTIFY_PHONES = env_list('CONTACT_NOTIFY_PHONE')
 
 DEBUG = env_bool('DJANGO_DEBUG', False)
 
@@ -144,6 +145,7 @@ REST_FRAMEWORK = {
         'otp_request': '10/hour',
         'otp_verify': '30/hour',
         'payment': '20/hour',
+        'contact': '5/hour',
     },
 }
 if not DEBUG:

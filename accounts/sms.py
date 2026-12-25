@@ -3,11 +3,11 @@ from django.conf import settings
 from kavenegar import KavenegarAPI, APIException, HTTPException
 
 
-def send_otp_sms(phone, code):
+def send_sms(phone, text):
     backend = getattr(settings, 'SMS_BACKEND', 'console')
 
     if backend == 'console':
-        print(f'\n[OTP] {phone} -> {code}\n')
+        print(f'\n[SMS] {phone} -> {text}\n')
         return
 
     if backend == 'kavenegar':
@@ -17,11 +17,7 @@ def send_otp_sms(phone, code):
             raise RuntimeError('KAVENEGAR_API_KEY must be set.')
         try:
             api = KavenegarAPI(api_key)
-            api.sms_send({
-                'sender': sender,
-                'receptor': phone,
-                'message': f'کد ورود شما: {code}',
-            })
+            api.sms_send({'sender': sender, 'receptor': phone, 'message': text})
         except (APIException, HTTPException) as e:
             detail = e.args[0] if e.args else str(e)
             if isinstance(detail, bytes):
@@ -30,3 +26,7 @@ def send_otp_sms(phone, code):
         return
 
     raise NotImplementedError(f'SMS backend {backend!r} is not set up yet.')
+
+
+def send_otp_sms(phone, code):
+    send_sms(phone, f'کد ورود شما: {code}')
