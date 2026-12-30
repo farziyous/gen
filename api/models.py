@@ -16,6 +16,7 @@ postal_code_validator = RegexValidator(
 class Tag(models.Model):
     name = models.CharField(max_length=50, unique=True)
     slug = models.SlugField(max_length=60, unique=True, allow_unicode=True)
+    image = models.ImageField(upload_to='tags/', blank=True)
 
     class Meta:
         ordering = ('name',)

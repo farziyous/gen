@@ -19,4 +19,5 @@ urlpatterns = [
     path('payment/callback/', views.PaymentCallbackView.as_view(), name='payment-callback'),
     path('shipping/quote/', views.ShippingQuoteView.as_view(), name='shipping-quote'),
     path('contact/', views.ContactView.as_view(), name='contact'),
+    path('products/<str:slug>/related/', views.RelatedProductsView.as_view(), name='product-related'),
 ]

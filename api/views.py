@@ -2,7 +2,7 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.conf import settings
 from django.http import HttpResponseRedirect
-from django.db.models import Max, Min
+from django.db.models import Count, Max, Min
 from rest_framework import filters, generics
 from rest_framework import status as http_status
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -11,7 +11,7 @@ from rest_framework.views import APIView
 from .models import Product, Article, Cart, CartItem, Order, OrderItem, Tag, Size
 from .serializers import (ProductSerializer, ArticleListSerializer, ArticleDetailSerializer,
     CartSerializer, AddToCartSerializer, UpdateQuantitySerializer,CartMergeSerializer, CheckoutSerializer, OrderSerializer,
-    TagSerializer, SizeSerializer)
+    TagSerializer, SizeSerializer, FilterTagSerializer)
 from .payments import PaymentError, request_payment, verify_payment
 from .services import calculate_shipping_cost, mark_order_paid, normalize_text
 import logging
@@ -58,7 +58,7 @@ class ProductFiltersView(APIView):
     def get(self, request):
         prices = Product.objects.filter(is_active=True).aggregate(min=Min('price'), max=Max('price'))
         return Response({
-            'tags': TagSerializer(Tag.objects.filter(products__is_active=True).distinct(), many=True).data,
+            'tags': FilterTagSerializer(Tag.objects.filter(products__is_active=True).distinct(), many=True, context={'request': request}).data,
             'sizes': SizeSerializer(Size.objects.filter(products__is_active=True).distinct(), many=True).data,
             'price': prices,
         })
@@ -68,6 +68,27 @@ class ProductDetailView(generics.RetrieveAPIView):
     serializer_class = ProductSerializer
     queryset = Product.objects.filter(is_active=True).prefetch_related('tags', 'sizes')
     lookup_field = 'slug'
+
+
+class RelatedProductsView(generics.ListAPIView):
+    serializer_class = ProductSerializer
+    pagination_class = None
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get_queryset(self):
+        product = get_object_or_404(Product, slug=self.kwargs['slug'], is_active=True)
+        tag_ids = list(product.tags.values_list('id', flat=True))
+        if not tag_ids:
+            return Product.objects.none()
+        return (
+            Product.objects
+            .filter(is_active=True, tags__in=tag_ids)
+            .exclude(pk=product.pk)
+            .annotate(shared=Count('tags'))
+            .order_by('-shared', '-updated_at')
+            .prefetch_related('tags', 'sizes')[:12]
+        )
 
 
 class ProductsByIdsView(APIView):

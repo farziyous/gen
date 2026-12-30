@@ -140,4 +140,9 @@ class ContactSerializer(serializers.Serializer):
     phone = PhoneField()
     role = serializers.ChoiceField(choices=ContactMessage.Role.choices)
     message = serializers.CharField(min_length=5, max_length=1000)
-    website = serializers.CharField(required=False, allow_blank=True)   # hidden trap field for bots
+    website = serializers.CharField(required=False, allow_blank=True)
+    
+    
+class FilterTagSerializer(TagSerializer):
+    class Meta(TagSerializer.Meta):
+        fields = ('id', 'name', 'slug', 'image')

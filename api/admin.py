@@ -5,9 +5,18 @@ from .models import (Product, Cart, CartItem, ShippingRate, Order, OrderItem, Ar
 
 @admin.register(Tag)
 class TagAdmin(admin.ModelAdmin):
-    list_display = ('name', 'slug')
+    list_display = ('name', 'slug', 'image_preview')
     search_fields = ('name',)
     prepopulated_fields = {'slug': ('name',)}
+    readonly_fields = ('image_preview',)
+
+    @admin.display(description='Image')
+    def image_preview(self, obj):
+        if obj.image:
+            return format_html(
+                '<img src="{}" style="height:50px;border-radius:4px;">', obj.image.url
+            )
+        return '-'
 
 
 @admin.register(Size)
